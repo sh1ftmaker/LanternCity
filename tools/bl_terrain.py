@@ -1,4 +1,4 @@
-"""Blender-side terrain build for the town (ground patches, skirts, canal water).
+"""Blender-side terrain build for the town (ground patches of kind rect / poly, skirts, canal water).
 
     blender --background --factory-startup --python tools/bl_terrain.py -- --layout out/town/layout.json
 
@@ -55,6 +55,49 @@ def rect_patch(t, seed):
     return o
 
 
+def poly_patch(t, seed):
+    """A flat patch with any outline (a city block, a corner court, a sector of the wall lane): the polygon `pts`
+    (world x, y; either winding), cut by a grid of `step` so that the baked light has vertices to sit on."""
+    import bmesh
+    from mathutils import Vector
+    pts = t["pts"]
+    z = t["z"]
+    a = sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))
+    if a < 0:
+        pts = pts[::-1]
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    ext = max(max(xs) - min(xs), max(ys) - min(ys))
+    step = float(t.get("step", 0.7 if ext < 60 else 3.0))
+    bm = bmesh.new()
+    vs = [bm.verts.new((p[0], p[1], z)) for p in pts]
+    f = bm.faces.new(vs)
+    bmesh.ops.triangulate(bm, faces=[f])                      # (a concave outline is no trouble for the cuts then)
+    for axis, lo, hi in ((0, min(xs), max(xs)), (1, min(ys), max(ys))):
+        k = math.floor(lo / step) + 1
+        while k * step < hi - 1e-6:
+            co, no = Vector((0, 0, z)), Vector((0, 0, 0))
+            co[axis], no[axis] = k * step, 1.0
+            bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-5, plane_co=co, plane_no=no)
+            k += 1
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    for f in bm.faces:
+        if f.normal.z < 0:
+            f.normal_flip()
+    o = from_bmesh("g_" + t["name"], bm)
+    uv_planar(o)                                              # world metres: neighbouring patches of one material line up
+    assign(o, mat(t["mat"]))
+    amp = float(t.get("bump", 0.008))
+    if amp > 0 and step < 2:
+        displace_noise(o, strength=amp, scale=2.6, seed=seed, axis_mask=(0, 0, 1))
+    wet = float(t.get("wet", 0.0))
+    paint(o,
+          grime=mask_mul(noise_mask(3.2, seed + 3, 0.35, 0.8), 0.55),
+          special=mask_mul(noise_mask(4.5, seed + 11, 0.42, 0.72), wet) if wet > 0 else None,
+          wear=mask_mul(noise_mask(5.0, seed + 17, 0.45, 0.8), 0.5))
+    return o
+
+
 def skirt_patch(t, seed):
     (ax, ay), (bx, by) = t["a"], t["b"]
     z0, z1 = t["z0"], t["z1"]
@@ -80,7 +123,7 @@ def export(name, items, seed):
     core._reset_state(seed)
     n = 0
     for i, t in enumerate(items):
-        (skirt_patch if t["kind"] == "skirt" else rect_patch)(t, seed + i * 7)
+        {"skirt": skirt_patch, "poly": poly_patch}.get(t["kind"], rect_patch)(t, seed + i * 7)
         n += 1
     if not n:
         return None

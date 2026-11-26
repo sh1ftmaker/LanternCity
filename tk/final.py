@@ -175,7 +175,7 @@ def _bake_masks(obj, bvh, maxd, meta, seed):
     wear_auto = convex * (0.25 + 0.75 * nz1) * 0.8 * aw
     cav = np.clip(1.0 - ao, 0.0, 1.0) ** 1.4
     grime_auto = (cav * 0.75 + concave * 0.5) * (0.55 + 0.45 * nz2)
-    if meta.get("mount", "ground") == "ground":
+    if meta.get("mount", "ground") == "ground" and not (meta.get("class") == "ground" and meta.get("allow_below_ground")):
         splash = np.clip(1.0 - co[:, 2] / 0.28, 0.0, 1.0) ** 1.6
         grime_auto = np.maximum(grime_auto, splash * (0.3 + 0.5 * nz2) * 0.7)
     # rain streak / dust: up-facing ledges gather a little dirt
@@ -589,7 +589,9 @@ def finalize(asset_id, variant, params, meta, glb_path, build_seconds=0.0, lods=
     extra_v, extra_t = [], []
     R = max(diag * 2.0, 4.0)
     cx, cy = (mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2
-    if mount in ("ground", "wall_ground"):
+    # (a piece that IS the ground and lies below z = 0 - a street's sunk carriageway - has no ground over it)
+    is_ground = meta.get("class") == "ground" and bool(meta.get("allow_below_ground"))
+    if mount in ("ground", "wall_ground") and not is_ground:
         base = len(V) + sum(len(e) for e in extra_v)
         extra_v.append(np.array([[cx - R, cy - R, -0.001], [cx + R, cy - R, -0.001], [cx + R, cy + R, -0.001], [cx - R, cy + R, -0.001]]))
         extra_t.append(np.array([[0, 1, 2], [0, 2, 3]]) + base)

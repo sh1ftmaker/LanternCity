@@ -21,7 +21,7 @@ import * as LITE from '../engine/lite.js';
 
 const BASE = '..';
 const Q = new URLSearchParams( location.search );
-const TOWN_ID = /^town\d+$/.test( Q.get( 'town' ) || '' ) ? Q.get( 'town' ) : 'town'; // ?town=town2: a second town assembly (out/town2/town.json, renders -> out/renders/_town2/)
+const TOWN_ID = /^(town\d+|city\w*)$/.test( Q.get( 'town' ) || '' ) ? Q.get( 'town' ) : 'town'; // ?town=town2: a second town assembly (out/town2/town.json, renders -> out/renders/_town2/); ?town=city: the hub city (city/layout.py)
 const CAPTURE = Q.get( 'capture' ) === '1';
 const PVS = Q.get( 'pvs' ) === 'bake' || Q.get( 'pvs' ) === 'check' || Q.get( 'pvs' ) === 'holes'; // (tools/pvs.py: work out what can be seen from where, see engine/pvs.js)
 const touch = matchMedia( '(pointer: coarse)' ).matches;
@@ -35,7 +35,7 @@ if ( ! Object.hasOwn( TIERS, localStorage.getItem( 'tsq.quality.v2' ) || quality
 const tierName = STUDIO[ quality ] || quality; // the row of TIERS (streaming) and of BAKED_TIERS (baked)
 const T = TIERS[ tierName ];
 const LIGHT = T.ssr === false; // low + phone
-const LEGACY = Q.get( 'legacy' ) === '1' || TOWN_ID !== 'town'; // the page as it was: the first baked runtime for phone / low, medium / high streaming
+const LEGACY = Q.get( 'legacy' ) === '1' || /^town\d+$/.test( TOWN_ID ); // the page as it was: the first baked runtime for phone / low, medium / high streaming
 let lite = LITE; // the baked runtime (LEGACY: engine/lite_v1.js, fetched in main())
 const BAKED = ! STUDIO[ quality ] && ( LEGACY ? LIGHT : !! LITE.BAKED_TIERS[ tierName ] ) && Q.get( 'baked' ) !== '0'; // every tier runs a baked build (?baked=0: the streaming engine)
 const $ = ( id ) => document.getElementById( id );

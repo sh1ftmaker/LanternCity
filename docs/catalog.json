@@ -2040,6 +2040,79 @@
    "contract": [
     "length"
    ]
+  },
+  {
+   "id": "street_run",
+   "category": "city",
+   "name": "Street section",
+   "class": "ground",
+   "mount": "ground",
+   "tier": 1,
+   "brief": "A straight section of street between two junction plates, building line to building line: cambered sett or cobble carriageway, sett gutters, individually cut granite kerbs, flagged pavements; with no pavements a shared surface dished to a central kennel (lane, alley). Ends are butt cuts or a raised crossing table. CONTRACT: runs along X, x in [-length/2, +length/2], y in [-width/2, +width/2]; z = 0 is the pavement at the building line, the gutter lies at -kerb. Params: length, width, walk_l, walk_r, kerb, crown, carriage, pavement, end_a, end_b.",
+   "deps": [],
+   "ref": "plaza",
+   "contract": [
+    "length",
+    "width",
+    "walk_l",
+    "walk_r",
+    "kerb",
+    "end_a",
+    "end_b"
+   ]
+  },
+  {
+   "id": "street_junction",
+   "category": "city",
+   "name": "Street junction plate",
+   "class": "ground",
+   "mount": "ground",
+   "tier": 1,
+   "brief": "The plate where up to four streets meet: arms n, e, s, w (width, carriage, reach each; width 0 = no arm), the side arms swept back by `sweep` degrees for a ring street bending at a radial. Kerbs sweep round the block corners, pavements at z = 0, carriageway at -kerb; every arm ends in a butt cut that matches street_run's section. CONTRACT: origin where the centre lines cross; the outline is cut point, cut point, block corner (where the facing building lines of two neighbouring arms cross), going round.",
+   "deps": [],
+   "ref": "plaza",
+   "contract": [
+    "n_width",
+    "e_width",
+    "s_width",
+    "w_width",
+    "sweep",
+    "kerb"
+   ]
+  },
+  {
+   "id": "plaza_round",
+   "category": "city",
+   "name": "Round plaza floor",
+   "class": "ground",
+   "mount": "ground",
+   "tier": 1,
+   "brief": "The floor of a round or polygonal plaza, one plate whose paving draws the plan: a centre court with a stepped dais for the landmark, flagged radial walks to the avenue mouths, concentric sett bands, cobble fields, a dark edge course at the foot of the fronts. CONTRACT: regular N-gon with its vertices at `radius`, first vertex on +Y; a vertex listed in `mouths` is cut off where the polygon is `mouth` wide (an avenue butts there); z = 0 at the edge.",
+   "deps": [],
+   "ref": "plaza",
+   "contract": [
+    "radius",
+    "sides",
+    "mouth",
+    "mouths"
+   ]
+  },
+  {
+   "id": "city_wall_run",
+   "category": "city",
+   "name": "City wall run",
+   "class": "structure",
+   "mount": "ground",
+   "tier": 1,
+   "brief": "One straight run of the town's curtain wall, seen from inside the town: coursed rubble with a blind arcade of relieving arches on the city face, a wall-walk behind a crenellated parapet, bracket lanterns, ivy; a tower at an end or in the middle hides the joint where two runs meet at a bend. CONTRACT: centre line along X, x in [-length/2, +length/2]; the front (-Y) is the city side; an `end` tower is centred on (+length/2, 0).",
+   "deps": [],
+   "ref": "gate",
+   "contract": [
+    "length",
+    "height",
+    "thickness",
+    "tower"
+   ]
   }
  ]
 }
