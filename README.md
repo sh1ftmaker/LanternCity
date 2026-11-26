@@ -8,7 +8,12 @@ town, lit and baked offline, and drawn with three.js (`WebGPURenderer`, WebGL 2 
 ![The square from the gate](docs/img/gate.jpg)
 ![The fountain court](docs/img/fountain.jpg)
 
-**Live:** https://zalo.github.io/LanternTown/ - the [walk](https://zalo.github.io/LanternTown/town/) and the
+> **This fork adds LanternCity** - a walled hub city laid out by rule with the same assets and pipeline: a generated
+> plan (plaza, avenues, ring, radials, lanes, wall), district palettes, block corners solved by rule, street furniture
+> on each street's module, and a serial-vision scorer that walks every street. Read [docs/CITY.md](docs/CITY.md);
+> `TSQ_TOWN=city python3 tools/town.py all` builds it, `/town/?town=city` walks it.
+
+**Live (the original town):** https://zalo.github.io/LanternTown/ - the [walk](https://zalo.github.io/LanternTown/town/) and the
 [gallery](https://zalo.github.io/LanternTown/gallery/). More routes under [Try it](#try-it).
 
 The project was built by coding agents under one person's direction. `prompt.md` is the brief with
