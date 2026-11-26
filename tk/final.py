@@ -314,7 +314,12 @@ def _gltf_kw(glb_path):
     return dict(filepath=glb_path, export_format='GLB', use_selection=False, export_apply=False, export_yup=True,
                 export_extras=True, export_materials='EXPORT', export_normals=True, export_tangents=False,
                 export_texcoords=True, export_cameras=False, export_lights=False, export_animations=False,
-                export_skins=False, export_morph=False, export_colors=False, export_attributes=True)
+                export_skins=False, export_morph=False, export_attributes=True, **_NO_COLORS)
+
+
+# Blender 4.2 replaced the exporter's `export_colors` switch with `export_vertex_color` and its companions
+_NO_COLORS = ({"export_colors": False} if bpy.app.version < (4, 2, 0) else
+              {"export_vertex_color": 'NONE', "export_all_vertex_colors": False, "export_active_vertex_color_when_no_material": False})
 
 
 KEEP_ATTR = "_TSQ_KEEP"

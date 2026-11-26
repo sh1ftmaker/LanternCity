@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""A stand-in for the `browser-use` CLI as this project uses it (stdlib only).
+
+    browser-use < driver.py
+
+Runs the Python source given on stdin with one helper in scope:
+
+    cdp(method, session_id=None, **params) -> result dict
+
+which sends a Chrome DevTools Protocol command to the browser at BU_CDP_URL (default http://localhost:9222) and
+returns its result (raises RuntimeError on a protocol error). That is all tools/renderd.py, tools/town.py render and
+the measuring scripts need. Put tools/ on PATH (or link this file into a directory that is) to use it.
+"""
+import base64
+import json
+import os
+import socket
+import struct
+import sys
+import urllib.request
+
+
+class WS:
+    def __init__(self, url):
+        assert url.startswith("ws://"), url
+        hostport, _, path = url[5:].partition("/")
+        host, _, port = hostport.partition(":")
+        self.s = socket.create_connection((host, int(port or 80)), timeout=30)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.s.sendall((f"GET /{path} HTTP/1.1\r\nHost: {hostport}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                        f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        self.buf = b""
+        head = b""
+        while b"\r\n\r\n" not in head:
+            chunk = self.s.recv(4096)
+            if not chunk:
+                raise ConnectionError("Connection closed during the handshake")
+            head += chunk
+        head, _, self.buf = head.partition(b"\r\n\r\n")
+        if b" 101 " not in head.split(b"\r\n")[0]:
+            raise ConnectionError("no websocket upgrade: " + head[:200].decode("latin1"))
+        self.s.settimeout(None)
+
+    def _read(self, n):
+        while len(self.buf) < n:
+            chunk = self.s.recv(max(65536, n - len(self.buf)))
+            if not chunk:
+                raise ConnectionError("Connection closed")
+            self.buf += chunk
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def _frame(self, op, data):
+        n = len(data)
+        head = bytes([0x80 | op])
+        if n < 126:
+            head += bytes([0x80 | n])
+        elif n < 65536:
+            head += bytes([0x80 | 126]) + struct.pack(">H", n)
+        else:
+            head += bytes([0x80 | 127]) + struct.pack(">Q", n)
+        mask = os.urandom(4)
+        body = bytes(b ^ mask[i & 3] for i, b in enumerate(data)) if n < 4096 else \
+            (int.from_bytes(data, "big") ^ int.from_bytes((mask * (n // 4 + 1))[:n], "big")).to_bytes(n, "big")
+        self.s.sendall(head + mask + body)
+
+    def send(self, text):
+        self._frame(1, text.encode())
+
+    def recv(self):
+        msg = b""
+        while True:
+            b0, b1 = self._read(2)
+            op, n = b0 & 15, b1 & 127
+            if n == 126:
+                n = struct.unpack(">H", self._read(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", self._read(8))[0]
+            mask = self._read(4) if b1 & 0x80 else None
+            data = self._read(n)
+            if mask:
+                data = bytes(b ^ mask[i & 3] for i, b in enumerate(data))
+            if op == 8:
+                raise ConnectionError("Connection closed (close frame)")
+            if op == 9:
+                self._frame(10, data)
+                continue
+            if op == 10:
+                continue
+            msg += data
+            if b0 & 0x80:
+                return msg.decode("utf-8", "replace")
+
+
+_state = {"ws": None, "id": 0}
+
+
+def _connect():
+    base = (os.environ.get("BU_CDP_URL") or "http://localhost:9222").rstrip("/")
+    with urllib.request.urlopen(base + "/json/version", timeout=15) as r:
+        url = json.load(r)["webSocketDebuggerUrl"]
+    _state["ws"] = WS(url)
+
+
+def cdp(method, session_id=None, timeout=None, **params):
+    if _state["ws"] is None:
+        _connect()
+    ws = _state["ws"]
+    _state["id"] += 1
+    me = _state["id"]
+    msg = {"id": me, "method": method, "params": params}
+    if session_id:
+        msg["sessionId"] = session_id
+    ws.s.settimeout(timeout or 120)
+    try:
+        ws.send(json.dumps(msg))
+        while True:
+            r = json.loads(ws.recv())
+            if r.get("id") != me:
+                continue                 # an event, or the answer to a command given up on
+            if "error" in r:
+                raise RuntimeError(f"{method}: {r['error'].get('message')}")
+            return r.get("result") or {}
+    except (ConnectionError, OSError, socket.timeout) as e:
+        if isinstance(e, socket.timeout):
+            raise RuntimeError(f"{method}: no answer in {timeout or 120} s")
+        _state["ws"] = None
+        raise RuntimeError(f"{method}: Connection closed ({e})")
+
+
+if __name__ == "__main__":
+    src = sys.stdin.read()
+    g = {"__name__": "__main__", "cdp": cdp, "__file__": "<browser-use>"}
+    exec(compile(src, "<browser-use>", "exec"), g)
