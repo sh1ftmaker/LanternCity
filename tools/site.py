@@ -2,7 +2,7 @@
 """The project as a static site (stdlib only): the folder a host with no tools/serve.py behind it can serve -
 GitHub Pages, Cloudflare Pages, any file server. Same URL layout as the live server, so the pages run unchanged.
 
-    python3 tools/site.py [--out out/site] [--town2] [--no-glb] [--copy] [--dry]
+    python3 tools/site.py [--out out/site] [--town2] [--town NAME] [--home PATH] [--no-glb] [--copy] [--dry]
     python3 tools/site.py --data-out out/site-data [--town2] [--no-glb]         the generated part alone, in parts
     python3 tools/site.py --upload data [--town2] [--no-glb]                    ..and the parts that changed to a release
     python3 tools/site.py --out _site --data site-data/                         a checkout's pages + those parts
@@ -72,9 +72,10 @@ def walk(top, rel="", skip_dirs=(), skip=()):
     return got
 
 
-def plan(town2=False, glb=True, data=True):
+def plan(town2=False, glb=True, data=True, extra=()):
     """-> ({path in the site: absolute source}, the frozen manifest, pictures it names that are not on disk)
-    data=False: the checkout's part only ( no manifest: None )"""
+    data=False: the checkout's part only ( no manifest: None ); extra: more town assemblies by name (--town city:
+    out/city/town.json and its bake out/web/_next_city)"""
     site = {}
 
     def add(src, dst):
@@ -105,12 +106,17 @@ def plan(town2=False, glb=True, data=True):
         return site, None, []
 
     import manifest
-    towns = ["town"] + (["town2"] if town2 else [])
+    towns = ["town"] + (["town2"] if town2 else []) + list(extra)
     for t in towns:
         add(os.path.join(ROOT, "out", t, "town.json"), f"out/{t}/town.json")
-    bakes = ["_next"] + (["_bake_town2"] if town2 else [])
+    bakes = ["_next"] + (["_bake_town2"] if town2 else []) + ["_next_" + t for t in extra]
     for b in bakes:
-        for p, r in walk(os.path.join(ROOT, "out", "web", b)):
+        top = os.path.join(ROOT, "out", "web", b)
+        # a town with the lean bake alone (the full one's fine level did not fit this machine's memory): the lean
+        # bake stands where the full one would, and every tier runs it as far as it goes
+        if not os.path.isfile(os.path.join(top, "manifest.json")) and os.path.isfile(os.path.join(top, "lean", "manifest.json")):
+            top = os.path.join(top, "lean")
+        for p, r in walk(top):
             site[f"out/web/{b}/{r}"] = p
     if glb:
         for n in GLBS:
@@ -273,8 +279,18 @@ def main():
     opt = lambda k: args[args.index(k) + 1] if k in args else None
     out = os.path.abspath(opt("--out")) if opt("--out") else os.path.join(ROOT, "out", "site")
     data = opt("--data")
-    site, m, missing = plan(town2="--town2" in args, glb="--no-glb" not in args, data=not data)
+    extra = [a for i, a in enumerate(args) if i and args[i - 1] == "--town"]
+    if any(not re.match(r"^\w+$", t) for t in extra):
+        sys.exit("site: --town takes the name of an assembly (out/<name>/town.json)")
+    site, m, missing = plan(town2="--town2" in args, glb="--no-glb" not in args, data=not data, extra=extra)
     made = {".nojekyll": b""}
+    if opt("--home"):       # the site opens on this page (e.g. town/?town=city) instead of the gallery, which stays at gallery/
+        if not re.match(r"^[\w./?=&\-]+$", opt("--home")):
+            sys.exit("site: --home takes a path below the site")
+        site.pop("index.html", None)    # (not linked: the page made here must not be written through a hard link)
+        made["index.html"] = ('<!doctype html><meta charset="utf-8"><title>LanternCity</title>'
+                              '<meta http-equiv="refresh" content="0; url=%s"><a href="%s">LanternCity</a>\n'
+                              % (opt("--home"), opt("--home"))).encode()
     if m is not None:
         made["api/manifest"] = json.dumps(m, separators=(",", ":")).encode()
     if opt("--data-out") or opt("--upload"):

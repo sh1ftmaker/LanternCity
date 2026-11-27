@@ -4,7 +4,7 @@
 # .glb towns, the gallery's frozen data) is the assets of one release, written on the authoring machine in parts
 # named by their content, so that only what changed is uploaded:
 #
-#     python3 tools/site.py --upload data        # writes out/site-data/ and brings the release `data` up to date
+#     python3 tools/site.py --upload data --town city --no-glb    # writes out/site-data/, brings the release `data` up to date
 #
 # Once: Settings > Pages > Source: GitHub Actions. Then run this workflow from the Actions tab (or it runs by itself
 # after a push to main). After a new bake: --upload again, then run it again.
@@ -12,7 +12,7 @@ name: pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, lanterncity]
   workflow_dispatch:
     inputs:
       data_tag:
@@ -48,7 +48,7 @@ jobs:
           TAG: ${{ inputs.data_tag || env.DATA_TAG }}
         run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir site-data
       - name: Assemble
-        run: python3 tools/site.py --out _site --data site-data --copy
+        run: python3 tools/site.py --out _site --data site-data --copy --town city --home 'town/?town=city&quality=phone'
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
