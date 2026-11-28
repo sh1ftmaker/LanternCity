@@ -48,7 +48,7 @@ jobs:
           TAG: ${{ inputs.data_tag || env.DATA_TAG }}
         run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir site-data
       - name: Assemble
-        run: python3 tools/site.py --out _site --data site-data --copy --town city --home 'town/?town=city&quality=phone'
+        run: python3 tools/site.py --out _site --data site-data --copy --town city --home 'town/?town=city&quality=high'
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

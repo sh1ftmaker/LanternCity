@@ -13,7 +13,7 @@ town, lit and baked offline, and drawn with three.js (`WebGPURenderer`, WebGL 2 
 > on each street's module, and a serial-vision scorer that walks every street. Read [docs/CITY.md](docs/CITY.md);
 > `TSQ_TOWN=city python3 tools/town.py all` builds it, `/town/?town=city` walks it.
 
-**Live (LanternCity):** https://sh1ftmaker.github.io/LanternCity/ - opens on the Phone tier; the quality selector in the
+**Live (LanternCity):** https://sh1ftmaker.github.io/LanternCity/ - opens on the High tier; the quality selector in the
 page switches up.
 
 **Live (the original town):** https://zalo.github.io/LanternTown/ - the [walk](https://zalo.github.io/LanternTown/town/) and the

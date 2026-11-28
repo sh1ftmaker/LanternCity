@@ -176,7 +176,7 @@ export async function loadBake( base, tier, town = 'town', { stale = false } = {
 		for ( const k of [ 'mid', 'near', 'fine', 'tris', 'resident', 'pixels', 'glints', 'merge', 'first', 'sure', 'halo', 'fade', 'aniso', 'detail', 'workers', 'flat', 'sheet', 'mirror', 'probe', 'planar', 'planarRate', 'planarAA', 'traa', 'taps', 'dir', 'nr', 'ratio', 'nb', 'nbdiv' ] ) if ( q.has( k ) && isFinite( parseFloat( q.get( k ) ) ) ) man.tier[ k ] = parseFloat( q.get( k ) );
 		if ( q.get( 'top' ) === 'near' || q.get( 'top' ) === 'ring' ) man.tier.top = q.get( 'top' );
 		// a bake without the fine level or the single layers (the main branch's): medium / high run as far as it goes
-		if ( man.tier.top === 'fine' && ! man.chunks.some( ( c ) => c.fine ) ) { man.tier.top = 'near'; man.tier.near = man.tier.fine; }
+		if ( man.tier.top === 'fine' && ! man.chunks.some( ( c ) => c.fine ) ) { man.tier.top = 'near'; if ( ! ( man.bake && man.bake.fine === 0 ) ) man.tier.near = man.tier.fine; } // (a lean bake standing in for the full one: the near level is the best there is - it keeps the tier's own near range)
 		if ( q.get( 'sharp' ) === '0' || ! man.texl ) { man.tier.big = null; man.tier.sharp = 0; } // ?sharp=0: the first frame's textures throughout
 		// ?lm=<bundle>[,<bundle>...]: the lightmap prototype (tools/next/lightmap.py; always beside the full bake). The cells
 		// of a bundle take its meshes at its level; a bundle with pages also has its baked light in them (see _materials)
