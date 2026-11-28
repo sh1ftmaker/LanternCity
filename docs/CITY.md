@@ -120,3 +120,13 @@ The walk page's navigation takes axis-aligned rectangles only, so the layout ras
 * No level changes, no water: the town's terrace, stairs, canal and bridge rules are not carried over.
 * Doors are avoided by standing things at party walls, not by reading door sockets.
 * The scorer measures the plan, not the picture: it knows fronts as boxes and lamps as points.
+
+## Life: weather, townsfolk, sound (`web/engine/life*.js`)
+
+The baked town is a still picture; the walk page lays a runtime layer over it that lights itself from the bake's
+lantern list. `life.js` is the core (one eased weather state, `lightAt()` for the lanterns' light on a point, the
+controls, an event bus); `city/life.py` writes the streets and spots it reads (`web/life/city.json`). Three parts:
+`life_weather.js` (rain lit by the nearest lamps, rings and awning drips, mist, sheet lightning, moths, bats, leaves),
+`life_people.js` (faceted period figures on a pavement graph: they stroll, stop at shop windows, sit when it is dry,
+open umbrellas in rain and go home in a storm; two draw calls) and `life_audio.js` (placed sound, off until switched
+on; files and credits in `web/life/audio/`). `?life=0` turns it off, `?weather=rain` holds a weather, `?people=N`.
