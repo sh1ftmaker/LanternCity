@@ -18,6 +18,7 @@
 import { createEngine, THREE, sourceRadius, lampFalloff, haloCore } from '../engine/engine.js';
 import { Town, TIERS } from '../engine/town.js';
 import * as LITE from '../engine/lite.js';
+import { initLife } from '../engine/life.js';
 
 const BASE = '..';
 const Q = new URLSearchParams( location.search );
@@ -738,12 +739,15 @@ async function main() {
 	// busy (an idle one clocks down and its times mean nothing) and what only happens while one moves does happen
 	const REP = Math.max( 1, Math.min( 64, + Q.get( 'rep' ) || 1 ) );
 	let sway = 0;
+	// weather, townsfolk and sound over the baked town (engine/life.js; ?life=0: none): only where the town has life data
+	const life = window.life = bake ? await initLife( { eng, town, bake, base: BASE, townId: TOWN_ID, tier: tierName, capture: CAPTURE } ).catch( ( e ) => { console.warn( 'life:', e ); return null; } ) : null;
 	eng.renderer.setAnimationLoop( () => {
 
 		const dt = Math.min( 0.05, clock.getDelta() );
 		tSec += dt;
 		walk( dt );
 		placeCamera();
+		if ( life ) life.update( dt, tSec, free ? { x: free.pos[ 0 ], y: free.pos[ 1 ], z: free.pos[ 2 ] - P.eye, yaw: P.yaw, eye: P.eye } : P );
 		eng.update( tSec );
 		town.update( eng.camera, tSec );
 		eng.render();

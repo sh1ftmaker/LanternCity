@@ -49,7 +49,7 @@ canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block
 	<a href="../gallery/"><button>Gallery</button></a>
 </div>
 <div id="stick"><i></i></div>
-<div id="help">click to look · WASD / arrows walk · Shift run · V next viewpoint · H stats</div>
+<div id="help">click to look · WASD / arrows walk · Shift run · V next viewpoint · M sound · H stats</div>
 <script>
 window.__log = [];
 const _push = ( k, a ) => { try { window.__log.push( k + ': ' + [ ...a ].map( ( x ) => ( x && x.stack ) ? x.stack : ( typeof x === 'object' ? JSON.stringify( x ) : String( x ) ) ).join( ' ' ) ); if ( window.__log.length > 300 ) window.__log.shift(); } catch ( e ) {} };
