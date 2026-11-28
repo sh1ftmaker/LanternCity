@@ -387,10 +387,10 @@ export async function init( L ) {
 			const v = P.speed || 0;
 			const jump = isFinite( lastX ) ? Math.hypot( P.x - lastX, P.y - lastY ) : 0;
 			lastX = P.x; lastY = P.y;
-			if ( v < 0.35 || jump > 4 ) dist = 0.45; // standing (or set down elsewhere): the next step comes soon after starting
+			if ( v < 0.35 || jump > 4 ) dist = 0.9; // standing (or set down elsewhere): the next step comes soon after starting
 			else {
 
-				const stride = v > 2.6 ? 0.95 + 0.06 * ( v - 2.6 ) : 0.75; // walking ~0.75 m, running longer
+				const stride = v > 2.6 ? 1.9 + 0.12 * ( v - 2.6 ) : 1.5; // one step every 1.5 m walking, further apart running (the page walks fast: at a true stride it pattered)
 				dist += jump;
 				if ( dist >= stride ) {
 
