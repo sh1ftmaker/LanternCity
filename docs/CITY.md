@@ -130,3 +130,7 @@ controls, an event bus); `city/life.py` writes the streets and spots it reads (`
 `life_people.js` (faceted period figures on a pavement graph: they stroll, stop at shop windows, sit when it is dry,
 open umbrellas in rain and go home in a storm; two draw calls) and `life_audio.js` (placed sound, off until switched
 on; files and credits in `web/life/audio/`). `?life=0` turns it off, `?weather=rain` holds a weather, `?people=N`.
+It does not rain under an awning, in a gate's passage or on the cafe's terrace (boxes built from the spots, tested in
+the rain's vertex stage). Figures are lit only by the lanterns no house hides from them (`sees()` against the tall
+colliders, looked up again every 0.7 m walked; `?pp_occl=0` for the light as it was). The walker cannot pass through
+someone who cannot step aside. On a phone in the hand every tier takes a smaller crowd and less rain (`?hand=0|1`).

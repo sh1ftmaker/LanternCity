@@ -47,11 +47,14 @@ const EASE = 14; // seconds a weather takes to become the next
 
 const KEY = 'lc.life.v1';
 
-export async function initLife( { eng, town, bake, base = '..', townId = 'city', tier = 'high', player, capture = false } ) {
+export async function initLife( { eng, town, bake, base = '..', townId = 'city', tier = 'high', start = null, capture = false } ) {
 
 	const Q = new URLSearchParams( location.search );
 	const ask = Q.get( 'life' );
 	if ( ask === '0' || ( capture && ! ask ) ) return null;
+	// in the hand (a phone, as lite.js tells one: a coarse pointer and a short side under 600 px; ?hand=0|1): every tier
+	// is what a phone opens (High by default), and its processor is a quarter of a desk's: a smaller crowd, less rain
+	const hand = Q.has( 'hand' ) ? Q.get( 'hand' ) === '1' : matchMedia( '(pointer: coarse)' ).matches && Math.min( screen.width, screen.height ) < 600;
 	let city = null;
 	try {
 
@@ -69,12 +72,12 @@ export async function initLife( { eng, town, bake, base = '..', townId = 'city',
 	const handlers = new Map();
 	const L = {
 		THREE, eng, town, bake, nav: town.nav, city, tier, base,
-		budget: { ...( BUDGET[ tier ] || BUDGET.low ) },
+		budget: { ...( BUDGET[ hand ? ( tier === 'high' || tier === 'medium' ? 'low' : 'phone' ) : tier ] || BUDGET.low ) },
 		settings, save,
 		reduceMotion: matchMedia( '(prefers-reduced-motion: reduce)' ).matches,
 		time: 0,
 		// the walker, town frame; speed in m/s over the ground, yaw as the page keeps it (0 = looking north, +y)
-		player: { x: 0, y: 0, z: 0, yaw: 0, speed: 0, eye: 1.65 },
+		player: { x: start ? start[ 0 ] : 0, y: start ? start[ 1 ] : 0, z: 0, yaw: 0, speed: 0, eye: 1.65 },
 		parts: {},
 		warnings: [],
 
@@ -110,11 +113,14 @@ export async function initLife( { eng, town, bake, base = '..', townId = 'city',
 		// lightAt( x, y, z, out ): TOWN frame point -> out { r, g, b: what arrives (scene units, linear: the unit the
 		// bake's lamp-lit paving is in once multiplied by an albedo / pi), dx, dy, dz: unit vector in the TOWN frame
 		// towards where most of it comes from, n: lanterns counted }
-		L.lightAt = ( x, y, z, out = {} ) => {
+		// lightsNear( x, y ): the indices (into L.lights) of the lanterns that may reach a TOWN frame point; lightAt's
+		// fifth argument: count only these (whoever knows which of them a wall hides passes the rest)
+		L.lightsNear = ( x, y ) => cells.get( Math.floor( x / G ) + ',' + Math.floor( - y / G ) ) || null;
+		L.lightAt = ( x, y, z, out = {}, only = null ) => {
 
 			const wx = x, wy = z, wz = - y;
 			let r = 0, g = 0, b = 0, dx = 0, dy = 0, dz = 0, n = 0;
-			const list = cells.get( Math.floor( wx / G ) + ',' + Math.floor( wz / G ) );
+			const list = only || cells.get( Math.floor( wx / G ) + ',' + Math.floor( wz / G ) );
 			if ( list ) for ( const i of list ) {
 
 				const l = src[ i ];
@@ -254,10 +260,11 @@ export async function initLife( { eng, town, bake, base = '..', townId = 'city',
 	}
 
 	let px = NaN, py = NaN;
-	// once a frame, before the town is drawn. P: the page's walker { x, y, z, yaw, eye } (town frame)
-	L.update = ( dt, t, P ) => {
+	// once a frame, before the town is drawn. P: where the view is { x, y, z, yaw, eye } (town frame)
+	L.update = ( dt, t, P, body = null ) => {
 
 		L.time = t;
+		L.body = body; // the page's own walker object when on foot (people in the way move it with nav.move), else null
 		if ( P ) {
 
 			const pl = L.player;

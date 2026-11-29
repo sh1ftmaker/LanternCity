@@ -125,7 +125,59 @@ function buildGround( nav ) {
 
 	};
 
-	return { height, push, out, walkable, clearLine };
+	// can lamplight get from (x0, y0) to (x1, y1)? Only what stands as high as a house hides it (boxes: the houses,
+	// the walls), and nothing within `skip` metres of the lamp (the wall it hangs on).
+	const tall = new Map();
+	for ( const c of nav.colliders ) {
+
+		if ( c.t === 'c' || ! c.z || c.z[ 0 ] > 1 || c.z[ 1 ] < 3.2 ) continue;
+		const ex = Math.abs( c.h[ 0 ] * c.cos ) + Math.abs( c.h[ 1 ] * c.sin ), ey = Math.abs( c.h[ 0 ] * c.sin ) + Math.abs( c.h[ 1 ] * c.cos );
+		add( tall, c.c[ 0 ] - ex, c.c[ 1 ] - ey, c.c[ 0 ] + ex, c.c[ 1 ] + ey, c );
+
+	}
+
+	const sees = ( x0, y0, x1, y1, skip = 0.7 ) => {
+
+		const dx = x1 - x0, dy = y1 - y0, len = Math.hypot( dx, dy );
+		if ( len <= skip ) return true;
+		const tMax = 1 - skip / len, n = Math.max( 1, Math.ceil( len / 2 ) );
+		let lastK = NaN;
+		for ( let i = 0; i <= n; i ++ ) {
+
+			const sx = x0 + dx * i / n, sy = y0 + dy * i / n, k = Math.floor( sx / G ) * 4096 + Math.floor( sy / G );
+			if ( k === lastK ) continue;
+			lastK = k;
+			const list = tall.get( k );
+			if ( ! list ) continue;
+			for ( const c of list ) {
+
+				// the segment in the box's frame, against its two slabs
+				const ax = x0 - c.c[ 0 ], ay = y0 - c.c[ 1 ];
+				const px = ax * c.cos + ay * c.sin, py = - ax * c.sin + ay * c.cos, qx = dx * c.cos + dy * c.sin, qy = - dx * c.sin + dy * c.cos;
+				let t0 = 0, t1 = tMax, hit = true;
+				for ( let a = 0; a < 2; a ++ ) {
+
+					const o = a ? py : px, d = a ? qy : qx, h = c.h[ a ] - 0.05;
+					if ( Math.abs( d ) < 1e-9 ) { if ( Math.abs( o ) > h ) { hit = false; break; } continue; }
+					let ta = ( - h - o ) / d, tb = ( h - o ) / d;
+					if ( ta > tb ) { const w = ta; ta = tb; tb = w; }
+					if ( ta > t0 ) t0 = ta;
+					if ( tb < t1 ) t1 = tb;
+					if ( t0 > t1 ) { hit = false; break; }
+
+				}
+
+				if ( hit && ( t1 - t0 ) * len > 0.05 ) return false; // (more than a graze of a corner)
+
+			}
+
+		}
+
+		return true;
+
+	};
+
+	return { height, push, out, walkable, clearLine, sees };
 
 }
 
@@ -149,7 +201,7 @@ function buildGraph( city, gr ) {
 		const [ ax, ay ] = s.a, [ bx, by ] = s.b, len = Math.hypot( bx - ax, by - ay );
 		const ux = ( bx - ax ) / len, uy = ( by - ay ) / len, nx = - uy, ny = ux;
 		const offs = s.width > s.carriage + 0.5 ? [ - 1, 1 ].map( ( k ) => k * ( s.carriage / 2 + ( s.width - s.carriage ) / 4 ) ) : [ 0 ];
-		const sides = [];
+		const sides = [], cut = [];
 		for ( const o of offs ) {
 
 			const n = Math.max( 1, Math.round( len / 5 ) ), line = [];
@@ -169,18 +221,32 @@ function buildGraph( city, gr ) {
 				// something stands in the way (a tree in its grate, a bench, goods at the wall: a boulevard's pavement is
 				// full of them): round it by a point to one side, or the pavement is cut there and nobody walks it
 				const mx = ( p.x + q.x ) / 2, my = ( p.y + q.y ) / 2;
-				for ( const sh of [ 0.5, - 0.5, 0.9, - 0.9, 1.3, - 1.3, 1.7, - 1.7, 2.3, - 2.3, 2.9, - 2.9 ] ) { // (the last ones: a step into the carriageway)
+				let done = false;
+for ( const sh of [ 0.5, - 0.5, 0.9, - 0.9, 1.3, - 1.3, 1.7, - 1.7, 2.3, - 2.3, 2.9, - 2.9 ] ) { // (the last ones: a step into the carriageway)
 
 					const x = mx + nx * sh, y = my + ny * sh;
 					if ( ! gr.walkable( x, y, 0.3 ) || ! gr.clearLine( p.x, p.y, x, y, 0.25 ) || ! gr.clearLine( x, y, q.x, q.y, 0.25 ) ) continue;
-					const m = node( x, y, s.cls ); m.street = s.name;
+					const m = node( x, y, s.cls ); m.street = s.name; m.road = ( gr.height( x, y ) ?? 0 ) < - 0.05; // (off the kerb: a way one takes only if there is no other)
 					link( p, m ); link( m, q );
+					done = true;
 					break;
 
 				}
 
+				if ( ! done ) cut.push( p, q );
+
 			}
 			if ( line.length ) { ends.push( line[ 0 ], line[ line.length - 1 ] ); sides.push( line ); }
+
+		}
+
+		// where a pavement is cut for good (no way round on its own side): over to the other one, on both sides of the cut
+		if ( sides.length === 2 ) for ( const p of cut ) {
+
+			const other = sides[ sides[ 0 ].includes( p ) ? 1 : 0 ];
+			let best = null, bd = 14;
+			for ( const o of other ) { const d = Math.hypot( o.x - p.x, o.y - p.y ); if ( d < bd && gr.clearLine( p.x, p.y, o.x, o.y, 0.25 ) ) { bd = d; best = o; } }
+			if ( best ) link( p, best );
 
 		}
 
@@ -347,7 +413,7 @@ function buildGraph( city, gr ) {
 				if ( closed.has( v ) ) continue;
 				const nv = nodes[ v ];
 				// (a little dearer: crossing the carriageway, and the lanes; the street out of the gate only to go out)
-				const cost = Math.hypot( nv.x - nu.x, nv.y - nu.y ) * ( nv.cls === 'lane' || nv.cls === 'wall' ? 1.6 : 1 ) + ( nv.kind === 'out' && nv !== b ? 1e4 : 0 );
+				const cost = Math.hypot( nv.x - nu.x, nv.y - nu.y ) * ( nv.cls === 'lane' || nv.cls === 'wall' ? 1.6 : nv.road ? 3 : 1 ) + ( nv.kind === 'out' && nv !== b ? 1e4 : 0 );
 				const gv = g[ u ] + cost;
 				if ( seen[ v ] === stamp && gv >= g[ v ] ) continue;
 				if ( seen[ v ] !== stamp ) open.push( v );
@@ -635,6 +701,11 @@ export async function init( L ) {
 	// ------------------------------------------------------------------ places and paths
 	const near0 = clamp( N / 400, 0.12, 0.4 );
 	const player = L.player;
+	// where the streets should be busy: about the walker; from outside the wall, about the street inside the gate
+	const hub = { x: 0, y: 0 };
+	const nearWalker = () => { const d = Math.hypot( player.x, player.y ), R = city.wall.radius - 24, k = d > R ? R / d : 1; hub.x = player.x * k; hub.y = player.y * k; };
+	nearWalker();
+	const occlude = Q.get( 'pp_occl' ) !== '0'; // (?pp_occl=0: the lanterns light people through the houses, as they did)
 	const dry = () => W.rain < 0.1;
 	const wet = () => W.rain > 0.2;
 	const stormy = () => W.storm > 0.5 || W.rain > 0.93;
@@ -735,10 +806,11 @@ export async function init( L ) {
 		}
 
 		// a stroll to somewhere 25-90 m off, the busy streets likelier
+		nearWalker();
 		for ( let k = 0; k < 12; k ++ ) {
 
 			// (busier near the walker: what is far off is not seen; the fewer people, the more this matters)
-			const n = weighted( live, ( n ) => n.w * ( near0 + ( 1 - near0 ) * 6 * Math.exp( - Math.hypot( n.x - player.x, n.y - player.y ) / 40 ) ) );
+			const n = weighted( live, ( n ) => n.w * ( near0 + ( 1 - near0 ) * 6 * Math.exp( - Math.hypot( n.x - hub.x, n.y - hub.y ) / 40 ) ) );
 			const d = Math.hypot( n.x - p.x, n.y - p.y );
 			if ( n.kind === 'out' || d < 20 || d > 95 ) continue;
 			if ( pathTo( p, n ) ) { p.goal = { type: 'stroll' }; return; }
@@ -782,7 +854,8 @@ export async function init( L ) {
 		}
 
 		// walkers: somewhere along a stroll already, or sitting / looking in a window when it is dry
-		const n = weighted( live, ( n ) => n.kind === 'out' ? 0 : n.w );
+		// (as a stroll is chosen: more of them near where the walker starts, so the first street is not empty)
+		const n = weighted( live, ( n ) => n.kind === 'out' ? 0 : n.w * ( near0 + ( 1 - near0 ) * 6 * Math.exp( - Math.hypot( n.x - hub.x, n.y - hub.y ) / 40 ) ) );
 		place( p, n.x + rnd.range( - 0.5, 0.5 ), n.y + rnd.range( - 0.5, 0.5 ), rnd() * TAU );
 		if ( ! gr.walkable( p.x, p.y, 0.25 ) ) { p.x = n.x; p.y = n.y; }
 		choose( p );
@@ -1299,6 +1372,13 @@ export async function init( L ) {
 				// never through the walker
 				const rx = p.x - player.x, ry = p.y - player.y, d = Math.hypot( rx, ry );
 				if ( d < 0.65 && d > 1e-3 && p.sit < 0.5 && p.state !== 'enter' && p.state !== 'exit' ) moveBy( p, rx / d * ( 0.65 - d ), ry / d * ( 0.65 - d ) );
+				// ... nor the walker through someone who could not get out of the way (seated, or with a wall behind)
+				if ( L.body && d < 0.7 && p.fade > 0.5 ) {
+
+					const ex = p.x - L.body.x, ey = p.y - L.body.y, e = Math.hypot( ex, ey );
+					if ( e < 0.5 && e > 1e-3 ) { nav.move( L.body, - ex / e * ( 0.5 - e ), - ey / e * ( 0.5 - e ) ); player.x = L.body.x; player.y = L.body.y; }
+
+				}
 				if ( p.headTimer > 0 && Math.abs( p.headT ) > 0 ) { /* (keeps its target) */ }
 				p.hy += ( p.headT - p.hy ) * Math.min( 1, h * 2.5 );
 				if ( p.state !== 'enter' && p.state !== 'exit' && p.state !== 'leave' && p.state !== 'arrive' ) stride( p, p.speed, h ); else stride( p, p.speed, h );
@@ -1319,7 +1399,21 @@ export async function init( L ) {
 			// the lanterns' light at the chest (near ones every frame, far ones now and then), eased
 			if ( d < 35 || ( frame + p.id ) % 4 === 0 || p.fresh ) {
 
-				L.lightAt( p.x, p.y, p.z + 1.25 * p.hs, lt );
+				// (which lanterns a house does not hide: looked up again every 0.7 m walked)
+				if ( ! p.vis || Math.hypot( p.x - p.visX, p.y - p.visY ) > 0.7 ) {
+
+					const near = L.lightsNear( p.x, p.y ), vis = p.vis || ( p.vis = [] );
+					vis.length = 0; p.visX = p.x; p.visY = p.y;
+					if ( near ) for ( const i of near ) {
+
+						const l = L.lights[ i ], ex = l[ 0 ] - p.x, ey = - l[ 2 ] - p.y;
+						if ( ex * ex + ey * ey < ( l[ 6 ] + 1 ) * ( l[ 6 ] + 1 ) && ( ! occlude || gr.sees( p.x, p.y, l[ 0 ], - l[ 2 ] ) ) ) vis.push( i );
+
+					}
+
+				}
+
+				L.lightAt( p.x, p.y, p.z + 1.25 * p.hs, lt, p.vis );
 				let r = lt.r, g = lt.g, b = lt.b, dx = lt.dx, dy = lt.dy, dz = lt.dz;
 				if ( p.lantern ) {
 

@@ -107,6 +107,50 @@ export async function init( L ) {
 
 	} );
 
+	// ================================================================== what stands over the pavement
+	// Under an awning, in a gate's passage and on the cafe's terrace it does not rain: a box each (three's frame:
+	// centre x, z, the height it keeps dry up to; the way it faces, half its width, half its depth).
+	const covers = [];
+	{
+
+		const S = L.city.spots || {};
+		const cover = ( s, out, hw, hd, top ) => covers.push( { x: s.pos[ 0 ] + s.face[ 0 ] * out, y: s.pos[ 1 ] + s.face[ 1 ] * out, fx: s.face[ 0 ], fy: s.face[ 1 ], hw, hd, top } );
+		for ( const s of S.awning || [] ) cover( s, 0.55, ( s.width || 3 ) / 2, 0.6, s.pos[ 2 ] );
+		for ( const s of S.gate || [] ) cover( s, 0, 1.9, 2.1, s.pos[ 2 ] + 5.2 );
+		for ( const s of S.cafe || [] ) cover( s, 1.6, ( s.width || 12 ) / 2, 1.7, s.pos[ 2 ] + 3.1 );
+
+	}
+
+	const covered = ( x, y, z ) => { // (town frame)
+
+		for ( const c of covers ) {
+
+			const dx = x - c.x, dy = y - c.y;
+			if ( z < c.top && Math.abs( dx * c.fx + dy * c.fy ) < c.hd && Math.abs( dx * c.fy - dy * c.fx ) < c.hw ) return true;
+
+		}
+
+		return false;
+
+	};
+	const NCV = Math.max( 1, covers.length );
+	const CV0 = uniformArray( Array.from( { length: NCV }, ( _, i ) => { const c = covers[ i ]; return c ? new THREE.Vector4( c.x, - c.y, c.top, 0 ) : new THREE.Vector4( 0, 0, - 1e4, 0 ); } ), 'vec4' );
+	const CV1 = uniformArray( Array.from( { length: NCV }, ( _, i ) => { const c = covers[ i ]; return c ? new THREE.Vector4( c.fx, - c.fy, c.hw, c.hd ) : new THREE.Vector4( 1, 0, 0, 0 ); } ), 'vec4' );
+	const underCover = Fn( ( [ p ] ) => {
+
+		const hit = float( 0 ).toVar();
+		Loop( NCV, ( { i } ) => {
+
+			const a = CV0.element( i ), b = CV1.element( i );
+			const d = p.xz.sub( a.xy );
+			const al = abs( dot( d, b.xy ) ), ac = abs( dot( d, vec2( b.y.negate(), b.x ) ) );
+			hit.assign( select( al.lessThan( b.w ).and( ac.lessThan( b.z ) ).and( p.y.lessThan( a.z ) ), float( 1 ), hit ) );
+
+		} );
+		return hit;
+
+	} );
+
 	// ================================================================== rain
 	// Streaks in two boxes that follow the camera, a near one (12 m) and a far one (44 m); a drop's place is its seed
 	// in the box plus how far the air has carried all drops (uDrift, times its own speed), wrapped round the camera.
@@ -160,7 +204,7 @@ export async function init( L ) {
 		const lit = lampLight( head, view ).mul( uRainK ).add( uAmb );
 		const col = lit.mul( fade ).mul( uThin.div( core ).mul( 2 ) ).mul( uRainOn );
 		// a drop that would not show is not drawn: between the lamps, behind the camera, faded out
-		const show = dot( col, vec3( 0.3, 0.6, 0.1 ) ).greaterThan( 0.0004 ).and( dot( loc, uFwd ).greaterThan( - 0.6 ) );
+		const show = dot( col, vec3( 0.3, 0.6, 0.1 ) ).greaterThan( 0.0004 ).and( dot( loc, uFwd ).greaterThan( - 0.6 ) ).and( underCover( head ).lessThan( 0.5 ) );
 		const corner = attribute( 'position', 'vec3' );
 		const p = head.sub( dir.mul( len.mul( float( 1 ).sub( corner.y ) ) ) ).add( side.mul( corner.x.mul( half ) ) );
 		const m = new THREE.MeshBasicNodeMaterial();
@@ -420,7 +464,7 @@ export async function init( L ) {
 		const r = 0.8 + 13 * Math.pow( rnd(), 1.6 );
 		const tx = cam.x + Math.sin( a ) * r, ty = - cam.z + Math.cos( a ) * r; // town frame
 		const gz = L.nav ? L.nav.groundAt( tx, ty, L.player.z + 0.15 ) ?? L.nav.groundAt( tx, ty, L.player.z + 0.6 ) : null;
-		if ( gz === null || gz === undefined || Math.abs( gz - L.player.z ) > 1.5 ) { sA[ i * 4 + 3 ] = t - LIFE * 0.5; sA[ i * 4 + 1 ] = - 1e4; sC[ i * 4 ] = - 1e4; return false; } // (try again in a moment, out of sight meanwhile)
+		if ( gz === null || gz === undefined || Math.abs( gz - L.player.z ) > 1.5 || covered( tx, ty, gz + 0.5 ) ) { sA[ i * 4 + 3 ] = t - LIFE * 0.5; sA[ i * 4 + 1 ] = - 1e4; sC[ i * 4 ] = - 1e4; return false; } // (try again in a moment, out of sight meanwhile)
 		L.lightAt( tx, ty, gz + 0.1, lt );
 		// (a slot that was idle starts at a random point of its life, or they would all land in step)
 		const idle = t - sA[ i * 4 + 3 ] > LIFE + 0.5;
