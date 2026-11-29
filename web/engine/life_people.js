@@ -12,7 +12,7 @@
 
 import { createFigures, STRIDE, OFF, PART, WOOL, J, trianglesOf } from './life_people_mesh.js';
 
-const CLS_W = { plaza: 3.2, avenue: 3.0, boulevard: 1.1, ring: 0.55, street: 0.45, lane: 0.04, wall: 0.015, gate: 0.15, out: 0 };
+const CLS_W = { plaza: 3.2, avenue: 3.0, boulevard: 2.4, ring: 0.8, street: 0.6, lane: 0.04, wall: 0.015, gate: 0.15, out: 0 };
 const TAU = Math.PI * 2;
 const wrap = ( a ) => { a = ( a + Math.PI ) % TAU; if ( a < 0 ) a += TAU; return a - Math.PI; };
 const clamp = ( x, a, b ) => x < a ? a : x > b ? b : x;
@@ -162,7 +162,24 @@ function buildGraph( city, gr ) {
 
 			}
 
-			for ( let i = 0; i + 1 < line.length; i ++ ) if ( gr.clearLine( line[ i ].x, line[ i ].y, line[ i + 1 ].x, line[ i + 1 ].y ) ) link( line[ i ], line[ i + 1 ] );
+			for ( let i = 0; i + 1 < line.length; i ++ ) {
+
+				const p = line[ i ], q = line[ i + 1 ];
+				if ( gr.clearLine( p.x, p.y, q.x, q.y ) ) { link( p, q ); continue; }
+				// something stands in the way (a tree in its grate, a bench, goods at the wall: a boulevard's pavement is
+				// full of them): round it by a point to one side, or the pavement is cut there and nobody walks it
+				const mx = ( p.x + q.x ) / 2, my = ( p.y + q.y ) / 2;
+				for ( const sh of [ 0.5, - 0.5, 0.9, - 0.9, 1.3, - 1.3, 1.7, - 1.7, 2.3, - 2.3, 2.9, - 2.9 ] ) { // (the last ones: a step into the carriageway)
+
+					const x = mx + nx * sh, y = my + ny * sh;
+					if ( ! gr.walkable( x, y, 0.3 ) || ! gr.clearLine( p.x, p.y, x, y, 0.25 ) || ! gr.clearLine( x, y, q.x, q.y, 0.25 ) ) continue;
+					const m = node( x, y, s.cls ); m.street = s.name;
+					link( p, m ); link( m, q );
+					break;
+
+				}
+
+			}
 			if ( line.length ) { ends.push( line[ 0 ], line[ line.length - 1 ] ); sides.push( line ); }
 
 		}
@@ -616,7 +633,7 @@ export async function init( L ) {
 	}
 
 	// ------------------------------------------------------------------ places and paths
-	const near0 = clamp( N / 200, 0.2, 0.6 );
+	const near0 = clamp( N / 400, 0.12, 0.4 );
 	const player = L.player;
 	const dry = () => W.rain < 0.1;
 	const wet = () => W.rain > 0.2;
@@ -721,7 +738,7 @@ export async function init( L ) {
 		for ( let k = 0; k < 12; k ++ ) {
 
 			// (busier near the walker: what is far off is not seen; the fewer people, the more this matters)
-			const n = weighted( live, ( n ) => n.w * ( near0 + ( 1 - near0 ) * 3 * Math.exp( - Math.hypot( n.x - player.x, n.y - player.y ) / 45 ) ) );
+			const n = weighted( live, ( n ) => n.w * ( near0 + ( 1 - near0 ) * 6 * Math.exp( - Math.hypot( n.x - player.x, n.y - player.y ) / 40 ) ) );
 			const d = Math.hypot( n.x - p.x, n.y - p.y );
 			if ( n.kind === 'out' || d < 20 || d > 95 ) continue;
 			if ( pathTo( p, n ) ) { p.goal = { type: 'stroll' }; return; }

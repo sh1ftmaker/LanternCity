@@ -26,10 +26,10 @@ const PARTS = [ 'weather', 'people', 'audio' ];
 
 // what a tier can afford: townsfolk, rain streaks, splashes, moths
 const BUDGET = {
-	phone: { people: 36, drops: 1400, splashes: 90, moths: 40, birds: 6 },
-	low: { people: 60, drops: 2600, splashes: 160, moths: 80, birds: 8 },
-	medium: { people: 100, drops: 4500, splashes: 260, moths: 140, birds: 12 },
-	high: { people: 140, drops: 7000, splashes: 400, moths: 200, birds: 14 },
+	phone: { people: 48, drops: 1400, splashes: 90, moths: 40, birds: 6 },
+	low: { people: 90, drops: 2600, splashes: 160, moths: 80, birds: 8 },
+	medium: { people: 150, drops: 4500, splashes: 260, moths: 140, birds: 12 },
+	high: { people: 220, drops: 7000, splashes: 400, moths: 200, birds: 14 },
 };
 
 // the weathers: what each settles at. rain 0..1 (0.35 drizzle, 1 downpour), wind 0..1, mist 0..1, storm 0..1
