@@ -1,7 +1,8 @@
 // The townsfolk's bodies: one carved, faceted figure that holds every part any of them wears (coats, skirts, hats,
 // umbrellas, lanterns, the lamplighter's pole), drawn instanced in ONE draw; each instance shows only its own parts
 // (a bit mask: the others collapse to a point) in its own palette. The walk, the sitting down, the umbrella opening
-// and the head turning are done here in the vertex stage, by bones that are only a pivot height and an angle each.
+// and the head turning are done here in the vertex stage, by bones that are only a pivot height and an angle each;
+// seated, the coats and skirts are not bent by bones but blended to a seated place baked into each vertex.
 //
 // The town is unlit (all its light is baked into vertex colours), so the figures light themselves: the baked lanterns'
 // light at the chest (L.lightAt, per instance from the CPU) on faceted Lambert, the bake's cool sky / ground fill,
@@ -25,6 +26,12 @@ export const SLOT = { COAT: 0, LOWER: 1, HAT: 2, ACCENT: 3, SKIN: 4, DARK: 5, GL
 export const J = { HIP: 0.93, KNEE: 0.5, SHO: 1.44, ELB: 1.13, NECK: 1.52, ARMX: 0.215 };
 const ANCHOR_R = [ - J.ARMX - 0.005, 0.79, 0.02 ], ANCHOR_L = [ J.ARMX + 0.005, 0.79, 0.02 ];
 const UTOP = 1.0; // umbrella: top of the canopy over its handle (the right hand)
+// seated, the hip is this much over the seat (the thighs rest on it rather than in it); the life side puts the hip at
+// the seat's height h by lifting the figure by h - 0.47 hs, so the body sinks by HIP - 0.47 - SEAT_UP
+const SEAT_UP = 0.055;
+// seated, a carried lantern stands on the lap: where its hand anchor goes then (its base just over the skirt)
+const LAP_LANTERN = [ 0.045, J.HIP - SEAT_UP + 0.17 + 0.285, 0.27 ];
+const VSTRIDE = 12; // floats per vertex: position 3, rig 4, info 2, seated position 3
 
 // ---------------------------------------------------------------------------------------------- the carving
 function buildBody() {
@@ -32,25 +39,30 @@ function buildBody() {
 	const v = [];
 	let cur = { bone: 0, part: 0, slot: 0, y1: 0, y2: 0, jointed: false };
 	const set = ( o ) => { cur = Object.assign( {}, cur, o ); };
+	// a vertex: its rest position, its rig, and where it lies when the figure is seated (p.s; the clothes that drape
+	// over the lap have one, everything else is posed by its bones and repeats its rest position here)
 	const vert = ( p ) => {
 
 		const j = cur.jointed && p[ 1 ] < cur.y2 - 1e-4 ? 1 : 0;
-		v.push( p[ 0 ], p[ 1 ], p[ 2 ], cur.bone, j, cur.y1, cur.y2, cur.part, cur.slot );
+		const s = p.s || p;
+		v.push( p[ 0 ], p[ 1 ], p[ 2 ], cur.bone, j, cur.y1, cur.y2, cur.part, cur.slot, s[ 0 ], s[ 1 ], s[ 2 ] );
 
 	};
 	const same = ( a, b ) => Math.abs( a[ 0 ] - b[ 0 ] ) + Math.abs( a[ 1 ] - b[ 1 ] ) + Math.abs( a[ 2 ] - b[ 2 ] ) < 1e-6;
 	const tri = ( a, b, c ) => { if ( same( a, b ) || same( b, c ) || same( a, c ) ) return; vert( a ); vert( b ); vert( c ); };
-	// rings [ y, rx, rz, cx, cz ] around the y axis, `n` sides starting at angle `rot`; caps on request
-	const lathe = ( rings, n, { rot = 0, top = false, bottom = false, xf = null } = {} ) => {
+	// rings [ y, rx, rz, cx, cz ] around the y axis, `n` sides starting at angle `rot`; caps on request.
+	// xf( p, i, k, a ) reshapes a vertex (ring i, side k at angle a); seat( p, i, k, a ) gives its seated place
+	const lathe = ( rings, n, { rot = 0, top = false, bottom = false, xf = null, seat = null } = {} ) => {
 
-		const R = rings.map( ( [ y, rx, rz, cx = 0, cz = 0 ] ) => {
+		const R = rings.map( ( [ y, rx, rz, cx = 0, cz = 0 ], i ) => {
 
 			const ring = [];
 			for ( let k = 0; k < n; k ++ ) {
 
 				const a = rot + k / n * Math.PI * 2;
 				let p = [ cx + rx * Math.sin( a ), y, cz + rz * Math.cos( a ) ];
-				if ( xf ) p = xf( p );
+				if ( xf ) p = xf( p, i, k, a );
+				if ( seat ) p.s = seat( p, i, k, a );
 				ring.push( p );
 
 			}
@@ -65,9 +77,11 @@ function buildBody() {
 
 		}
 
-		const cap = ( ring, y ) => {
+		const cap = ( ring ) => {
 
-			const c = ring.reduce( ( s, p ) => [ s[ 0 ] + p[ 0 ] / n, s[ 1 ] + p[ 1 ] / n, s[ 2 ] + p[ 2 ] / n ], [ 0, 0, 0 ] );
+			const avg = ( f ) => ring.reduce( ( s, p ) => { const q = f( p ); return [ s[ 0 ] + q[ 0 ] / n, s[ 1 ] + q[ 1 ] / n, s[ 2 ] + q[ 2 ] / n ]; }, [ 0, 0, 0 ] );
+			const c = avg( ( p ) => p );
+			if ( seat ) c.s = avg( ( p ) => p.s );
 			for ( let k = 0; k < n; k ++ ) tri( ring[ k ], ring[ ( k + 1 ) % n ], c );
 
 		};
@@ -102,13 +116,43 @@ function buildBody() {
 	set( { slot: SLOT.SKIN, part: PART.HEAD } );
 	lathe( [ [ J.NECK - 0.02, 0.045, 0.045 ], [ J.NECK + 0.06, 0.04, 0.042 ] ], 5 );
 
-	// head: a faceted egg, 6 sides (no face: the figure is a figurine)
+	// head: whittled, 8 sides with a ridge down the middle of the face (the side at angle 0): a chin that juts and a jaw
+	// that narrows to it, a mouth, the nose (the ridge pushed out), the eyes a little sunk under a brow, the forehead,
+	// a crown that rounds over to the back. Per ring: y, rx, rz, cz, the ridge pushed forward, the cheeks' (+-45 deg)
+	// depth and width
 	set( { bone: BONE.HEAD, part: PART.HEAD, slot: SLOT.SKIN } );
-	lathe( [ [ J.NECK + 0.03, 0.05, 0.05, 0, 0.012 ], [ 1.6, 0.085, 0.095, 0, 0.012 ], [ 1.68, 0.09, 0.1 ], [ 1.745, 0.065, 0.07, 0, - 0.005 ], [ 1.77, 0.0, 0.0, 0, - 0.01 ] ], 7, { rot: Math.PI / 7 } );
+	const HEAD = [
+		[ 1.546, 0.046, 0.046, - 0.006, 0, 1, 1 ], // under the jaw, into the neck
+		[ 1.574, 0.057, 0.061, 0.016, 0.014, 1.0, 0.8 ], // chin
+		[ 1.607, 0.073, 0.079, 0.012, 0.0, 1.0, 0.9 ], // mouth, the jaw
+		[ 1.64, 0.083, 0.09, 0.007, 0.004, 1.04, 1.0 ], // the cheekbones
+		[ 1.69, 0.089, 0.098, 0.0, 0.007, 1.06, 1.0 ], // brow
+		[ 1.73, 0.08, 0.088, - 0.008, 0, 1, 1 ], // forehead
+		[ 1.757, 0.056, 0.064, - 0.012, 0, 1, 1 ],
+		[ 1.773, 0, 0, - 0.012, 0, 1, 1 ],
+	];
+	const headXf = ( p, i, k ) => {
 
-	// hair: a cap over the back and top of the head; a bun for the ladies
+		const [ , , , cz, ridge, cd, cw ] = HEAD[ i ];
+		if ( k === 0 ) return [ p[ 0 ], p[ 1 ], p[ 2 ] + ridge ];
+		if ( k === 1 || k === 7 ) return [ p[ 0 ] * cw, p[ 1 ], cz + ( p[ 2 ] - cz ) * cd ];
+		return p;
+
+	};
+	lathe( HEAD.map( ( [ y, rx, rz, cz ] ) => [ y, rx, rz, 0, cz ] ), 8, { rot: 0, xf: headXf } );
+	// the nose: a little wedge on the ridge, from under the brow to over the mouth
+	{
+
+		const top = [ 0, 1.676, 0.098 ], tip = [ 0, 1.628, 0.12 ], l = [ 0.015, 1.619, 0.092 ], r = [ - 0.015, 1.619, 0.092 ];
+		tri( top, l, tip ); tri( top, tip, r ); tri( l, r, tip );
+
+	}
+
+	// hair: a cap over the back, the sides and the top of the head (its front edge lifted to a hairline over the
+	// forehead); a bun for the ladies
 	set( { bone: BONE.HEAD, part: PART.HAIR, slot: SLOT.HAIR } );
-	lathe( [ [ 1.585, 0.092, 0.1, 0, - 0.012 ], [ 1.68, 0.1, 0.108, 0, - 0.006 ], [ 1.75, 0.072, 0.078, 0, - 0.012 ], [ 1.783, 0.0, 0.0, 0, - 0.02 ] ], 7, { rot: Math.PI / 7, xf: ( p ) => p[ 2 ] > 0.035 && p[ 1 ] < 1.72 ? [ p[ 0 ] * 0.85, Math.max( p[ 1 ], 1.7 ), 0.035 + ( p[ 2 ] - 0.035 ) * 0.5 ] : p } );
+	lathe( [ [ 1.588, 0.076, 0.088, 0, - 0.014 ], [ 1.635, 0.09, 0.1, 0, - 0.008 ], [ 1.695, 0.098, 0.108, 0, - 0.006 ], [ 1.733, 0.088, 0.097, 0, - 0.012 ], [ 1.761, 0.064, 0.073, 0, - 0.016 ], [ 1.786, 0.0, 0.0, 0, - 0.018 ] ], 8,
+		{ rot: 0, xf: ( p ) => p[ 2 ] > 0.03 && p[ 1 ] < 1.725 ? [ p[ 0 ] * 0.9, Math.max( p[ 1 ], 1.712 ), 0.03 + ( p[ 2 ] - 0.03 ) * 0.6 ] : p } );
 	set( { part: PART.BUN } );
 	lathe( [ [ 1.69, 0.0, 0.0, 0, - 0.09 ], [ 1.72, 0.05, 0.045, 0, - 0.11 ], [ 1.77, 0.045, 0.04, 0, - 0.105 ], [ 1.79, 0.0, 0.0, 0, - 0.09 ] ], 5 );
 
@@ -123,19 +167,48 @@ function buildBody() {
 
 	}
 
-	// the long overcoat's skirt: waist to below the knee, flared, open below
+	// Seated, the clothes below the waist are not posed by bones but laid out (each vertex has its seated place, the
+	// shader blends to it with the sitting): at the hips they lie on the seat, then they ride over the thighs (a
+	// flattened arch, its back on the seat under them) to the knees, and a skirt then falls as a curtain in front of
+	// the shins, its back kept forward of the seat's front edge. The seated frame is the rest frame with the legs bent
+	// (thighs along +z at hip height, shins straight down from the knee at z 0.43); the seat's top is ST.
+	const ST = J.HIP - SEAT_UP, THIGH = 0.43;
+	const arch = ( c ) => Math.pow( Math.max( c, 0 ), 0.7 ); // 1 on top of the lap, 0 at its sides and under it
+	// a ring over the lap at depth z0 (+ dz forward on top), half width w, its top `lift` over the seat
+	const lap = ( a, w, z0, dz, lift, drop = 0 ) => {
+
+		const s = Math.sin( a ), c = Math.cos( a );
+		return [ w * s, ST + 0.012 + lift * arch( c ) - drop * Math.max( c, 0 ), z0 + dz * c ];
+
+	};
+	// a ring hanging in front of the shins at height y: its back (c -1) just behind the shins, ahead of the seat
+	const curtain = ( a, w, y, zc, r ) => [ w * Math.sin( a ), y, zc + r * Math.cos( a ) ];
+
+	// the long overcoat's skirt: waist to below the knee, flared, open below; seated: over the lap to the knees
 	set( { bone: BONE.HEM, part: PART.COAT, slot: SLOT.COAT, y1: J.HIP, y2: J.KNEE, jointed: true } );
-	lathe( [ [ 1.06, 0.152, 0.108, 0, 0.004 ], [ 0.8, 0.2, 0.15, 0, - 0.01 ], [ 0.62, 0.225, 0.17, 0, - 0.02 ], [ 0.38, 0.245, 0.19, 0, - 0.03 ] ], 7, { rot: Math.PI / 7 } );
+	lathe( [ [ 1.06, 0.152, 0.108, 0, 0.004 ], [ 0.8, 0.2, 0.15, 0, - 0.01 ], [ 0.62, 0.225, 0.17, 0, - 0.02 ], [ 0.38, 0.245, 0.19, 0, - 0.03 ] ], 7, { rot: Math.PI / 7,
+		seat: ( p, i, k, a ) => [ p, lap( a, 0.215, 0.025, 0.16, 0.15 ), lap( a, 0.235, THIGH * 0.62, 0.02, 0.16 ), lap( a, 0.245, THIGH + 0.02, 0.07, 0.165, 0.04 ) ][ i ] } );
 	// a short jacket's hem (the worker's): waist to hip
 	set( { part: PART.JACKET, bone: BONE.HEM } );
-	lathe( [ [ 1.06, 0.152, 0.108, 0, 0.004 ], [ 0.82, 0.19, 0.135 ] ], 7, { rot: Math.PI / 7 } );
+	lathe( [ [ 1.06, 0.152, 0.108, 0, 0.004 ], [ 0.82, 0.19, 0.135 ] ], 7, { rot: Math.PI / 7,
+		seat: ( p, i, k, a ) => i === 0 ? p : lap( a, 0.2, 0.03, 0.15, 0.15 ) } );
 
 	// the long skirt: waist to the ground, bell shaped, 8 sides
 	set( { bone: BONE.SKIRT, part: PART.SKIRT, slot: SLOT.LOWER, y1: J.HIP, y2: J.KNEE, jointed: true } );
-	lathe( [ [ 1.05, 0.14, 0.1, 0, 0.005 ], [ 0.86, 0.2, 0.17, 0, - 0.01 ], [ 0.55, 0.255, 0.23, 0, - 0.025 ], [ 0.22, 0.29, 0.27, 0, - 0.03 ], [ 0.015, 0.305, 0.29, 0, - 0.03 ] ], 8, { rot: Math.PI / 8, bottom: true } );
-	// a bustle at the back of the skirt (period silhouette)
+	lathe( [ [ 1.05, 0.14, 0.1, 0, 0.005 ], [ 0.86, 0.2, 0.17, 0, - 0.01 ], [ 0.7, 0.228, 0.2, 0, - 0.018 ], [ 0.55, 0.255, 0.23, 0, - 0.025 ], [ 0.38, 0.273, 0.251, 0, - 0.028 ], [ 0.22, 0.29, 0.27, 0, - 0.03 ], [ 0.015, 0.305, 0.29, 0, - 0.03 ] ], 8, { rot: Math.PI / 8, bottom: true,
+		seat: ( p, i, k, a ) => [
+			p,
+			lap( a, 0.215, 0.02, 0.165, 0.15 ), // round the hips, on the seat, rising onto the thighs
+			lap( a, 0.25, THIGH * 0.6, 0.02, 0.16 ),
+			lap( a, 0.262, THIGH + 0.01, 0.1, 0.16, 0.03 ), // over the knees
+			curtain( a, 0.27, ST - 0.07, THIGH + 0.045, 0.12 ), // falling in front of the shins
+			curtain( a, 0.285, ST - 0.25, THIGH + 0.05, 0.13 ),
+			curtain( a, 0.3, 0.47, THIGH + 0.055, 0.14 ),
+		][ i ] } );
+	// a bustle at the back of the skirt (period silhouette); seated, pressed flat on the seat behind
 	set( { part: PART.BUSTLE } );
-	lathe( [ [ 1.05, 0.1, 0.06, 0, - 0.08 ], [ 0.95, 0.15, 0.1, 0, - 0.14 ], [ 0.78, 0.16, 0.08, 0, - 0.15 ], [ 0.62, 0.0, 0.0, 0, - 0.13 ] ], 5, { rot: 0 } );
+	lathe( [ [ 1.05, 0.1, 0.06, 0, - 0.08 ], [ 0.95, 0.15, 0.1, 0, - 0.14 ], [ 0.78, 0.16, 0.08, 0, - 0.15 ], [ 0.62, 0.0, 0.0, 0, - 0.13 ] ], 5, { rot: 0,
+		seat: ( p ) => [ p[ 0 ] * 1.12, ST + 0.014 + ( p[ 1 ] - 0.62 ) / 0.43 * ( 1.05 - ST - 0.014 ), p[ 2 ] * 0.5 - 0.06 ] } );
 
 	// shawl over the shoulders, a point down the back
 	set( { bone: BONE.BODY, part: PART.SHAWL, slot: SLOT.ACCENT, y1: 0, y2: 0, jointed: false } );
@@ -158,8 +231,22 @@ function buildBody() {
 	set( { part: PART.WIDEHAT } );
 	lathe( [ [ 1.725, 0.24, 0.26, 0, 0.01 ], [ 1.745, 0.235, 0.255, 0, 0.01 ], [ 1.745, 0.1, 0.11 ], [ 1.82, 0.095, 0.105 ], [ 1.84, 0.0, 0.0 ] ], 9, { rot: 0, bottom: true, xf: tilt( [ 0, 1.73, 0 ], 'x', - 0.12 ) } );
 	set( { part: PART.BONNET } );
-	lathe( [ [ 1.56, 0.11, 0.1, 0, - 0.03 ], [ 1.66, 0.125, 0.12, 0, - 0.02 ], [ 1.75, 0.11, 0.11, 0, - 0.01 ], [ 1.8, 0.06, 0.06, 0, - 0.02 ], [ 1.81, 0, 0, 0, - 0.02 ] ], 7, { rot: 0, xf: ( p ) => [ p[ 0 ], p[ 1 ], p[ 2 ] > 0.04 ? 0.04 + ( p[ 2 ] - 0.04 ) * 0.4 : p[ 2 ] ] } );
-	lathe( [ [ 1.61, 0.15, 0.06, 0, 0.06 ], [ 1.8, 0.13, 0.06, 0, 0.08 ] ], 7, { rot: Math.PI, xf: ( p ) => p[ 2 ] < 0.06 ? [ p[ 0 ], p[ 1 ], 0.06 ] : p } ); // the brim around the face
+	// (its front is pressed back inside the head, so the face shows)
+	lathe( [ [ 1.56, 0.11, 0.1, 0, - 0.03 ], [ 1.66, 0.125, 0.12, 0, - 0.02 ], [ 1.75, 0.11, 0.11, 0, - 0.01 ], [ 1.8, 0.06, 0.06, 0, - 0.02 ], [ 1.81, 0, 0, 0, - 0.02 ] ], 7, { rot: 0, xf: ( p ) => [ p[ 0 ], p[ 1 ], p[ 2 ] > 0.0 ? p[ 2 ] * 0.3 : p[ 2 ] ] } );
+	{
+
+		// the brim: an arch framing the face, flaring forward from the bonnet's edge
+		const n = 8, t0 = 1.8, C = [ 0, 1.665 ];
+		const at = ( t, r, ry, z ) => [ r * Math.sin( t ), C[ 1 ] + ry * Math.cos( t ), z ];
+		for ( let k = 0; k < n; k ++ ) {
+
+			const ta = - t0 + 2 * t0 * k / n, tb = - t0 + 2 * t0 * ( k + 1 ) / n;
+			const a = at( ta, 0.108, 0.118, 0.03 ), b = at( tb, 0.108, 0.118, 0.03 ), c = at( tb, 0.15, 0.158, 0.105 ), d = at( ta, 0.15, 0.158, 0.105 );
+			tri( a, b, c ); tri( a, c, d );
+
+		}
+
+	}
 	set( { part: PART.KEPI } );
 	lathe( [ [ 1.7, 0.105, 0.115 ], [ 1.86, 0.095, 0.1, 0, - 0.015 ] ], 7, { rot: 0, top: true, xf: tilt( [ 0, 1.7, 0 ], 'x', - 0.08 ) } );
 	set( { slot: SLOT.DARK } );
@@ -219,7 +306,7 @@ function buildBody() {
 export function trianglesOf( data, mask ) {
 
 	let n = 0;
-	for ( let i = 0; i < data.length; i += 27 ) if ( mask & ( 1 << data[ i + 7 ] ) ) n ++;
+	for ( let i = 0; i < data.length; i += VSTRIDE * 3 ) if ( mask & ( 1 << data[ i + 7 ] ) ) n ++;
 	return n;
 
 }
@@ -234,7 +321,7 @@ export function createFigures( L, maxCount ) {
 
 	const { eng } = L;
 	const data = buildBody();
-	const vbuf = new THREE.InterleavedBuffer( data, 9 );
+	const vbuf = new THREE.InterleavedBuffer( data, VSTRIDE );
 	const ibuf = new THREE.InstancedInterleavedBuffer( new Float32Array( Math.max( 1, maxCount ) * STRIDE ), STRIDE, 1 );
 	ibuf.setUsage( THREE.DynamicDrawUsage );
 
@@ -242,6 +329,7 @@ export function createFigures( L, maxCount ) {
 	geo.setAttribute( 'position', new THREE.InterleavedBufferAttribute( vbuf, 3, 0 ) );
 	geo.setAttribute( 'rig', new THREE.InterleavedBufferAttribute( vbuf, 4, 3 ) );
 	geo.setAttribute( 'info', new THREE.InterleavedBufferAttribute( vbuf, 2, 7 ) );
+	geo.setAttribute( 'seat', new THREE.InterleavedBufferAttribute( vbuf, 3, 9 ) );
 	const inst = ( geo ) => { for ( const [ k, o ] of Object.entries( OFF ) ) geo.setAttribute( 'i' + k.toLowerCase(), new THREE.InterleavedBufferAttribute( ibuf, 4, o ) ); };
 	inst( geo );
 	geo.instanceCount = 0;
@@ -260,7 +348,7 @@ export function createFigures( L, maxCount ) {
 	const a = ( n, t = 'vec4' ) => attribute( n, t );
 	const iPos = a( 'ipos' ), iPrev = a( 'iprev' ), iAnim = a( 'ianim' ), iPAnim = a( 'ipanim' ), iAnim2 = a( 'ianim2' ),
 		iLight = a( 'ilight' ), iLDir = a( 'ildir' ), iShape = a( 'ishape' ), iPal = a( 'ipal' );
-	const rig = a( 'rig' ), info = a( 'info', 'vec2' ), p0 = a( 'position', 'vec3' );
+	const rig = a( 'rig' ), info = a( 'info', 'vec2' ), p0 = a( 'position', 'vec3' ), pSeat = a( 'seat', 'vec3' );
 
 	// rotations: rotX forward-positive (a vector pointing down swings to +z), rotY yaw (+z turns to +x), rotZ roll
 	const rotX = ( v, ang ) => { const c = cos( ang ), s = sin( ang ); return vec3( v.x, v.y.mul( c ).add( v.z.mul( s ) ), v.z.mul( c ).sub( v.y.mul( s ) ) ); };
@@ -308,19 +396,21 @@ export function createFigures( L, maxCount ) {
 		const kneeL = mix( A.mul( - 1.3 ).mul( max( cA, 0 ) ), - half, sit ), kneeR = mix( A.mul( - 1.3 ).mul( max( cA.negate(), 0 ) ), - half, sit );
 		const hipL = mix( thL, half, sit ), hipR = mix( thR, half, sit );
 		const swL = thL.mul( - 0.75 ).mul( float( 1 ).sub( lant.mul( 0.7 ) ) ), swR = thR.mul( - 0.75 );
-		const shL = mix( swL.add( lant.mul( 0.08 ) ), 0.45, sit ), elL = mix( swL.max( 0 ).mul( 0.5 ).add( 0.15 ).add( lant.mul( 0.3 ) ), 0.95, sit );
-		const shR0 = mix( swR, 0.45, sit ), elR0 = mix( swR.max( 0 ).mul( 0.5 ).add( 0.15 ), 0.95, sit );
+		// (seated, the upper arms hang and the hands rest beside the thighs)
+		const shL = mix( swL.add( lant.mul( 0.08 ) ), 0.15, sit ), elL = mix( swL.max( 0 ).mul( 0.5 ).add( 0.15 ).add( lant.mul( 0.3 ) ), 1.02, sit );
+		const shR0 = mix( swR, 0.15, sit ), elR0 = mix( swR.max( 0 ).mul( 0.5 ).add( 0.15 ), 1.02, sit );
 		const shR = mix( shR0, mix( 0.12, 1.15, pole ), hold ), elR = mix( elR0, mix( 1.3, 0.55, pole ), hold );
-		// coat and skirt hems follow the leg on their side, more the lower they hang; sitting, they fold over the lap
-		const k = smoothstep( - 0.12, 0.12, p.x ), depth = clamp( y1.sub( p.y ).div( 0.45 ), 0, 1 ), below = clamp( y1.sub( p.y ).div( 0.1 ), 0, 1 );
-		const hemA = mix( mix( thR, thL, k ).mul( depth ).mul( select( isB( BONE.SKIRT ), 0.22, 0.55 ) ), below.mul( half ), sit );
-		const hemK = mix( 0, - half, sit );
+		// coat and skirt hems follow the leg on their side, more the lower they hang; sitting, they are laid over the
+		// lap (each vertex's seated place, blended in with the sitting)
+		const cloth = isB( BONE.HEM ).or( isB( BONE.SKIRT ) );
+		const k = smoothstep( - 0.12, 0.12, p.x ), depth = clamp( y1.sub( p.y ).div( 0.45 ), 0, 1 );
+		const hemA = mix( thR, thL, k ).mul( depth ).mul( select( isB( BONE.SKIRT ), 0.22, 0.55 ) ).mul( float( 1 ).sub( sit ) );
 
 		const a1 = select( isB( BONE.LEGL ), hipL, select( isB( BONE.LEGR ), hipR, select( isB( BONE.ARML ), shL, select( isB( BONE.ARMR ), shR,
-			select( isB( BONE.HEM ).or( isB( BONE.SKIRT ) ), hemA, 0 ) ) ) ) );
-		const a2 = select( isB( BONE.LEGL ), kneeL, select( isB( BONE.LEGR ), kneeR, select( isB( BONE.ARML ), elL, select( isB( BONE.ARMR ), elR,
-			select( isB( BONE.HEM ).or( isB( BONE.SKIRT ) ), hemK, 0 ) ) ) ) );
-		p = joint( p, a1, a2, jf, y1, y2 );
+			select( cloth, hemA, 0 ) ) ) ) );
+		const a2 = select( isB( BONE.LEGL ), kneeL, select( isB( BONE.LEGR ), kneeR, select( isB( BONE.ARML ), elL, select( isB( BONE.ARMR ), elR, 0 ) ) ) );
+		p = joint( p, a1, a2, select( cloth, float( 0 ), jf ), y1, y2 );
+		p = select( cloth, mix( p, pSeat, sit ), p );
 
 		// what the hands carry hangs (or stands) from where the hand is now
 		const anR = joint( vec3( ...ANCHOR_R ), shR, elR, float( 1 ), float( J.SHO ), float( J.ELB ) );
@@ -328,7 +418,7 @@ export function createFigures( L, maxCount ) {
 		const relR = p.sub( vec3( ...ANCHOR_R ) );
 		const umbP = rotZ( rotX( relR, float( - 0.22 ).sub( hunch.mul( 0.15 ) ) ), U.wind.mul( 0.25 ).sub( 0.17 ) ).add( anR );
 		const poleP = rotX( relR, mix( 0.45, 0.1, pole ) ).add( anR );
-		const lanP = rotX( p.sub( vec3( ...ANCHOR_L ) ), thL.mul( 0.25 ).mul( U.swayK ) ).add( anL );
+		const lanP = mix( rotX( p.sub( vec3( ...ANCHOR_L ) ), thL.mul( 0.25 ).mul( U.swayK ) ).add( anL ), p.sub( vec3( ...ANCHOR_L ) ).add( vec3( ...LAP_LANTERN ) ), sit ); // (seated: on the lap)
 		p = select( isB( BONE.UMB ), umbP, select( isB( BONE.POLE ), poleP, select( isB( BONE.LANT ), lanP, p ) ) );
 
 		// the upper body leans (hunched in the rain, forward when walking) and rolls with the steps
@@ -338,7 +428,7 @@ export function createFigures( L, maxCount ) {
 		const hip = vec3( 0, J.HIP, 0 );
 		p = rotZ( rotX( p.sub( hip ), lean ), roll ).add( hip );
 		// the body sinks a little at each step as the stance leg tilts (so the foot stays down), and onto the seat
-		const bob = cos( thL ).sub( 1 ).mul( J.HIP ).mul( mix( 0.5, 1, U.swayK ) ).sub( sit.mul( J.HIP - 0.47 ) );
+		const bob = cos( thL ).sub( 1 ).mul( J.HIP ).mul( mix( 0.5, 1, U.swayK ) ).sub( sit.mul( J.HIP - 0.47 - SEAT_UP ) );
 		p = p.add( vec3( sA.mul( 0.018 ).mul( walk ).mul( U.swayK ), bob, 0 ) );
 		// this figure's size, then into the street
 		p = vec3( p.x.mul( ws ), p.y, p.z.mul( ws ) ).mul( hs );
